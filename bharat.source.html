@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bharat at Work — India Jobs & AI Exposure Visualizer</title>
+<meta name="author" content="Dippu Kumar" />
+<meta name="copyright" content="© 2026 Dippu Kumar. All rights reserved." />
+<meta name="description" content="An interactive map of ~600 million Indian jobs across 43 occupations — recolour by AI exposure, wages, growth, education, informality and gender. © Dippu Kumar." />
+<!--
+  ============================================================
+  Bharat at Work — India Jobs & AI Exposure Visualizer
+  © 2026 Dippu Kumar. All rights reserved.
+  Unauthorised copying, reproduction or redistribution of this
+  work, in whole or in part, is prohibited without written
+  permission from the author.
+  ============================================================
+-->
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --line:#2a3038;
+    --ink:#e6edf3; --muted:#9aa7b4; --faint:#6b7785;
+    --accent:#ff9933;       /* saffron */
+    --accent2:#138808;      /* green  */
+    --accent3:#1f6feb;      /* navy chakra blue */
+    --shadow:0 8px 30px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.5; -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent3);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1320px;margin:0 auto;padding:28px 22px 80px}
+
+  /* Header */
+  header h1{
+    font-size:30px;margin:0 0 4px;letter-spacing:-.5px;font-weight:800;
+    display:flex;align-items:center;gap:10px;
+  }
+  header h1 .flag{font-size:28px;line-height:1}
+  header h1 .grad{
+    background:linear-gradient(90deg,var(--accent),#ffd27a,var(--accent2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  header .sub{color:var(--muted);font-size:15px;max-width:880px}
+  header .sub b{color:var(--ink)}
+
+  /* KPI strip */
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:22px 0}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .kpi .v{font-size:24px;font-weight:800;letter-spacing:-.5px}
+  .kpi .l{font-size:12px;color:var(--muted);margin-top:2px}
+  .kpi:nth-child(1) .v{color:var(--accent)}
+  .kpi:nth-child(2) .v{color:#79c0ff}
+  .kpi:nth-child(3) .v{color:var(--accent2)}
+  .kpi:nth-child(4) .v{color:#d2a8ff}
+  .kpi:nth-child(5) .v{color:#f0883e}
+
+  /* Controls */
+  .controls{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px}
+  .ctl-row{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end}
+  .ctl-block label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--faint);margin-bottom:7px}
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg button{
+    background:var(--panel2);color:var(--muted);border:1px solid var(--line);
+    border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer;transition:.15s;font-weight:600;
+  }
+  .seg button:hover{color:var(--ink);border-color:#3a4250}
+  .seg button.on{background:var(--accent);color:#1a1200;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  select,input[type=text]{
+    background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+    border-radius:8px;padding:9px 11px;font-size:13px;min-width:180px;outline:none;
+  }
+  input[type=text]:focus,select:focus{border-color:var(--accent3)}
+  .slider-wrap{display:flex;align-items:center;gap:10px;min-width:280px}
+  input[type=range]{width:200px;accent-color:var(--accent)}
+  .slider-val{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent);min-width:42px}
+  .hint{font-size:12px;color:var(--faint);margin-top:8px}
+
+  /* Legend */
+  .legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 14px;font-size:12.5px;color:var(--muted)}
+  .legend .bar{height:12px;width:240px;border-radius:6px;border:1px solid var(--line)}
+  .legend .scale{display:flex;justify-content:space-between;width:240px;color:var(--faint);font-size:11px}
+  .legend .lt{display:flex;flex-direction:column;gap:3px}
+
+  /* Treemap */
+  .stage{position:relative}
+  #map{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .cell{cursor:pointer;transition:opacity .2s}
+  .cell rect{stroke:#0d1117;stroke-width:1.2px;transition:.25s}
+  .cell:hover rect{stroke:#fff;stroke-width:1.6px}
+  .cell text{fill:#fff;pointer-events:none;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  .cell .sub{fill:rgba(255,255,255,.82);font-weight:500}
+  .sector-label{fill:var(--ink);font-weight:800;letter-spacing:.3px;pointer-events:none;text-transform:uppercase;font-size:11px;opacity:.9}
+  .dim{opacity:.12}
+
+  /* Tooltip */
+  .tip{
+    position:fixed;pointer-events:none;z-index:50;max-width:280px;
+    background:#0b0f14;border:1px solid #3a4250;border-radius:10px;padding:11px 13px;
+    box-shadow:var(--shadow);font-size:12.5px;opacity:0;transition:opacity .12s;
+  }
+  .tip h4{margin:0 0 6px;font-size:14px;color:var(--accent)}
+  .tip .grid{display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
+  .tip .k{color:var(--faint)}
+  .tip .vv{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+
+  /* Detail drawer */
+  .drawer{
+    position:fixed;top:0;right:0;height:100%;width:380px;background:var(--panel);
+    border-left:1px solid var(--line);box-shadow:var(--shadow);transform:translateX(100%);
+    transition:transform .28s cubic-bezier(.4,0,.2,1);z-index:60;overflow-y:auto;padding:22px;
+  }
+  .drawer.open{transform:translateX(0)}
+  .drawer .close{position:absolute;top:14px;right:16px;background:none;border:none;color:var(--muted);font-size:22px;cursor:pointer}
+  .drawer h2{font-size:20px;margin:0 8px 2px 0}
+  .drawer .tag{display:inline-block;font-size:11px;padding:3px 9px;border-radius:20px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);margin:4px 6px 8px 0}
+  .stat{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .stat .k{color:var(--muted)}
+  .stat .v{font-weight:700;font-variant-numeric:tabular-nums}
+  .meter{height:8px;border-radius:6px;background:var(--panel2);overflow:hidden;margin-top:5px}
+  .meter > div{height:100%;border-radius:6px}
+  .drawer p.note{font-size:13px;color:var(--muted);margin-top:16px}
+
+  footer{margin-top:34px;color:var(--faint);font-size:12.5px;border-top:1px solid var(--line);padding-top:18px}
+  footer b{color:var(--muted)}
+  .pill{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:2px 10px;font-size:11px;color:var(--muted);margin-right:6px}
+  .toggle-link{cursor:pointer;color:var(--accent3);font-size:13px}
+  @media(max-width:760px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .drawer{width:100%}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="flag">🇮🇳</span><span class="grad">Bharat at Work</span></h1>
+    <div class="sub">
+      An interactive map of <b>~600 million Indian jobs</b> across <b>43 representative occupations</b>.
+      Each tile's <b>area = number of workers</b>; recolour it by AI exposure, wages, growth, education,
+      informality or gender. India's labour market is unlike most others — ~85% of work is informal
+      and agriculture still employs the largest share.
+    </div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v" id="kpiWorkers">—</div><div class="l">Workers mapped</div></div>
+    <div class="kpi"><div class="v" id="kpiInformal">85%</div><div class="l">Informal / unorganised</div></div>
+    <div class="kpi"><div class="v" id="kpiAgri">45%</div><div class="l">In agriculture</div></div>
+    <div class="kpi"><div class="v" id="kpiAI">—</div><div class="l">Avg AI exposure (wtd)</div></div>
+    <div class="kpi"><div class="v" id="kpiGig">~12M</div><div class="l">Gig workers (2024, rising)</div></div>
+  </div>
+
+  <div class="controls">
+    <div class="ctl-row">
+      <div class="ctl-block">
+        <label>Colour by</label>
+        <div class="seg" id="metricSeg">
+          <button data-m="ai" class="on">AI exposure</button>
+          <button data-m="salary">Median wage</button>
+          <button data-m="growth">Growth outlook</button>
+          <button data-m="edu">Education</button>
+          <button data-m="informal">Informality</button>
+          <button data-m="female">Female share</button>
+        </div>
+      </div>
+      <div class="ctl-block">
+        <label>Sector</label>
+        <select id="sectorSel"><option value="all">All sectors</option></select>
+      </div>
+      <div class="ctl-block">
+        <label>Search occupation</label>
+        <input type="text" id="search" placeholder="e.g. driver, coder, farmer…" />
+      </div>
+    </div>
+    <div class="ctl-row" style="margin-top:16px">
+      <div class="ctl-block" style="flex:1">
+        <label>🔮 "What if AI adoption hits this level?" — shrink exposed jobs to project impact</label>
+        <div class="slider-wrap">
+          <input type="range" id="aiSlider" min="0" max="100" value="0" />
+          <span class="slider-val" id="aiSliderVal">0%</span>
+          <span class="hint" id="aiProjection" style="margin:0">Today's snapshot</span>
+        </div>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="stage">
+    <svg id="map"></svg>
+  </div>
+
+  <footer>
+    <p>
+      <span class="pill">Data: illustrative</span>
+      <span class="pill">PLFS 2023-24</span>
+      <span class="pill">ILO / MoSPI</span>
+      <span class="pill">NCO 2015</span>
+    </p>
+    <p>
+      <b>This is a thinking tool, not an economic forecast.</b> Employment counts are calibrated to the macro
+      shares reported in India's <a href="https://www.mospi.gov.in/" target="_blank" rel="noopener">Periodic Labour Force
+      Survey (PLFS 2023-24)</a> — agriculture ~45%, services ~29%, construction ~13%, manufacturing ~11% — and then
+      distributed across 43 representative occupations. <b>AI-exposure scores are model estimates</b> of how much
+      today's AI could reshape a role (automation + augmentation), not predictions of job loss. A high score means the
+      <i>work changes a lot</i>, not that the job disappears — demand, regulation, cost and the vast informal/physical
+      economy all push the other way. Salaries are indicative median monthly figures (₹) and vary hugely by city and
+      formality.
+    </p>
+    <p style="margin-top:16px;color:var(--muted)">
+      <b style="color:var(--ink)">© 2026 Dippu Kumar.</b> All rights reserved.
+      This visualisation, its design and underlying dataset may not be copied, reproduced or
+      redistributed without written permission.
+    </p>
+  </footer>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<div class="drawer" id="drawer">
+  <button class="close" id="drawerClose">×</button>
+  <div id="drawerBody"></div>
+</div>
+
+<script>
+/* ----------------------------------------------------------------------------
+   DATA — 45 representative Indian occupations.
+   emp     : workers in millions (calibrated to PLFS macro sector shares)
+   salary  : indicative median gross ₹/month
+   edu     : 1 none/primary · 2 secondary · 3 ITI/diploma · 4 graduate · 5 prof/PG
+   growth  : -2 shrinking … +2 booming (BLS-style outlook, India-adapted)
+   ai      : 0–100 AI exposure (how much current AI can reshape the work)
+   informal: % of workers in informal/unorganised arrangements
+   female  : % female workers
+   gig     : true if substantially platform/gig based
+---------------------------------------------------------------------------- */
+const DATA = [
+  // ---- Agriculture (~270M) ----
+  {n:"Crop farmers (self-employed)", s:"Agriculture", emp:130, salary:9000,  edu:1, growth:-1, ai:14, informal:99, female:38, gig:false},
+  {n:"Agricultural labourers",       s:"Agriculture", emp:100, salary:7000,  edu:1, growth:-1, ai:9,  informal:99, female:45, gig:false},
+  {n:"Dairy & livestock workers",    s:"Agriculture", emp:20,  salary:9500,  edu:1, growth:1,  ai:12, informal:97, female:55, gig:false},
+  {n:"Plantation workers",           s:"Agriculture", emp:12,  salary:8500,  edu:1, growth:0,  ai:10, informal:96, female:50, gig:false},
+  {n:"Fishery workers",              s:"Agriculture", emp:8,   salary:10000, edu:1, growth:0,  ai:11, informal:95, female:20, gig:false},
+
+  // ---- Construction (~78M) ----
+  {n:"Construction labourers",       s:"Construction", emp:55, salary:13000, edu:1, growth:1,  ai:8,  informal:94, female:25, gig:false},
+  {n:"Masons & bricklayers",         s:"Construction", emp:12, salary:18000, edu:2, growth:1,  ai:7,  informal:90, female:8,  gig:false},
+  {n:"Electricians",                 s:"Construction", emp:6,  salary:19000, edu:3, growth:1,  ai:18, informal:78, female:2,  gig:true},
+  {n:"Plumbers",                     s:"Construction", emp:5,  salary:18000, edu:3, growth:1,  ai:15, informal:80, female:1,  gig:true},
+
+  // ---- Manufacturing (~68M) ----
+  {n:"Textile & garment workers",    s:"Manufacturing", emp:14, salary:13000, edu:2, growth:0,  ai:35, informal:80, female:60, gig:false},
+  {n:"Handicraft artisans",          s:"Manufacturing", emp:10, salary:11000, edu:2, growth:-1, ai:28, informal:96, female:50, gig:false},
+  {n:"Factory machine operators",    s:"Manufacturing", emp:12, salary:17000, edu:3, growth:0,  ai:55, informal:62, female:18, gig:false},
+  {n:"Auto & engineering workers",   s:"Manufacturing", emp:8,  salary:22000, edu:3, growth:1,  ai:48, informal:55, female:10, gig:false},
+  {n:"Food processing workers",      s:"Manufacturing", emp:8,  salary:14000, edu:2, growth:1,  ai:40, informal:78, female:42, gig:false},
+  {n:"Steel & metal workers",        s:"Manufacturing", emp:6,  salary:20000, edu:3, growth:0,  ai:45, informal:60, female:6,  gig:false},
+  {n:"Beedi & tobacco workers",      s:"Manufacturing", emp:6,  salary:8000,  edu:1, growth:-2, ai:30, informal:97, female:85, gig:false},
+  {n:"Leather & footwear workers",   s:"Manufacturing", emp:4,  salary:13000, edu:2, growth:0,  ai:38, informal:82, female:40, gig:false},
+
+  // ---- Trade & retail (~67M) ----
+  {n:"Retail shopkeepers & sales",   s:"Trade & Retail", emp:45, salary:15000, edu:2, growth:0,  ai:42, informal:88, female:18, gig:false},
+  {n:"Street vendors & hawkers",     s:"Trade & Retail", emp:22, salary:11000, edu:1, growth:0,  ai:25, informal:99, female:30, gig:false},
+  {n:"Tailors & dressmakers",        s:"Trade & Retail", emp:8,  salary:13000, edu:2, growth:-1, ai:33, informal:92, female:55, gig:false},
+
+  // ---- Transport & logistics (~27M) ----
+  {n:"Truck & lorry drivers",        s:"Transport", emp:12, salary:20000, edu:2, growth:0,  ai:58, informal:75, female:1, gig:false},
+  {n:"Auto, taxi & cab drivers",     s:"Transport", emp:10, salary:18000, edu:2, growth:0,  ai:62, informal:82, female:1, gig:true},
+  {n:"Delivery riders (gig)",        s:"Transport", emp:5,  salary:17000, edu:2, growth:2,  ai:45, informal:95, female:3, gig:true},
+
+  // ---- Personal & domestic services (~57M) ----
+  {n:"Domestic workers & maids",     s:"Personal Svc", emp:30, salary:9000,  edu:1, growth:1,  ai:6,  informal:99, female:80, gig:false},
+  {n:"Cooks & food-service staff",   s:"Personal Svc", emp:12, salary:14000, edu:2, growth:1,  ai:20, informal:88, female:30, gig:true},
+  {n:"Security guards",              s:"Personal Svc", emp:9,  salary:14000, edu:2, growth:1,  ai:32, informal:70, female:5,  gig:false},
+  {n:"Sweepers & sanitation",        s:"Personal Svc", emp:5,  salary:12000, edu:1, growth:0,  ai:10, informal:80, female:45, gig:false},
+  {n:"Barbers & beauticians",        s:"Personal Svc", emp:4,  salary:15000, edu:2, growth:1,  ai:14, informal:92, female:40, gig:true},
+
+  // ---- Healthcare (~6M) ----
+  {n:"Nurses, ANM & ASHA workers",   s:"Healthcare", emp:3.5, salary:22000,  edu:4, growth:2,  ai:30, informal:55, female:88, gig:false},
+  {n:"Doctors",                      s:"Healthcare", emp:1.3, salary:90000,  edu:5, growth:2,  ai:42, informal:35, female:40, gig:false},
+  {n:"Pharmacists",                  s:"Healthcare", emp:1.0, salary:25000,  edu:4, growth:1,  ai:48, informal:50, female:35, gig:false},
+
+  // ---- Education (~13.5M) ----
+  {n:"School teachers",              s:"Education", emp:9,   salary:30000,  edu:4, growth:1,  ai:40, informal:40, female:55, gig:false},
+  {n:"Private tutors",               s:"Education", emp:3,   salary:20000,  edu:4, growth:0,  ai:62, informal:90, female:50, gig:true},
+  {n:"College & university faculty", s:"Education", emp:1.5, salary:60000,  edu:5, growth:0,  ai:50, informal:30, female:45, gig:false},
+
+  // ---- IT & professional (~30M) ----
+  {n:"Software developers & IT",     s:"IT & Professional", emp:5.4, salary:70000,  edu:4, growth:2,  ai:78, informal:10, female:35, gig:false},
+  {n:"BPO & call-centre staff",      s:"IT & Professional", emp:1.6, salary:28000,  edu:4, growth:-2, ai:88, informal:20, female:48, gig:false},
+  {n:"Accountants & bookkeepers",    s:"IT & Professional", emp:6,   salary:32000,  edu:4, growth:-1, ai:82, informal:55, female:30, gig:false},
+  {n:"Bank & finance staff",         s:"IT & Professional", emp:3,   salary:45000,  edu:4, growth:-1, ai:80, informal:15, female:38, gig:false},
+  {n:"Government clerical staff",    s:"IT & Professional", emp:5,   salary:42000,  edu:4, growth:-1, ai:72, informal:5,  female:25, gig:false},
+  {n:"Engineers (non-IT)",           s:"IT & Professional", emp:3,   salary:48000,  edu:4, growth:1,  ai:55, informal:25, female:18, gig:false},
+  {n:"Lawyers & legal staff",        s:"IT & Professional", emp:1.5, salary:50000,  edu:5, growth:0,  ai:70, informal:40, female:30, gig:false},
+  {n:"Designers, media & creatives", s:"IT & Professional", emp:1.0, salary:40000,  edu:4, growth:1,  ai:75, informal:55, female:42, gig:true},
+  {n:"Data entry operators",         s:"IT & Professional", emp:2.0, salary:18000,  edu:3, growth:-2, ai:92, informal:60, female:45, gig:false},
+];
+
+/* ----------------------- metric definitions ----------------------- */
+const METRICS = {
+  ai:      {label:"AI exposure", get:d=>d.ai, domain:[0,100], fmt:v=>v+"/100",
+            scale:["#1f6feb","#2da44e","#e3b341","#f0883e","#cf222e"], lo:"Insulated", hi:"Highly exposed"},
+  salary:  {label:"Median wage", get:d=>d.salary, domain:[7000,90000], fmt:v=>"₹"+v.toLocaleString('en-IN'),
+            scale:["#1c2330","#0e4429","#196c2e","#2ea043","#56d364"], lo:"₹7k/mo", hi:"₹90k/mo"},
+  growth:  {label:"Growth outlook", get:d=>d.growth, domain:[-2,2], fmt:v=>({"-2":"Declining fast","-1":"Declining","0":"Stable","1":"Growing","2":"Booming"})[v],
+            scale:["#cf222e","#f0883e","#6b7785","#3fb950","#2ea043"], lo:"Declining", hi:"Booming"},
+  edu:     {label:"Education", get:d=>d.edu, domain:[1,5], fmt:v=>({"1":"Primary/none","2":"Secondary","3":"ITI/Diploma","4":"Graduate","5":"Professional/PG"})[v],
+            scale:["#21262d","#3a3f6b","#5a4b9e","#8957e5","#d2a8ff"], lo:"Low formal ed.", hi:"Professional"},
+  informal:{label:"Informality", get:d=>d.informal, domain:[0,100], fmt:v=>v+"% informal",
+            scale:["#0e4429","#196c2e","#9e6a03","#bb8009","#f0883e"], lo:"Formal", hi:"Fully informal"},
+  female:  {label:"Female share", get:d=>d.female, domain:[0,100], fmt:v=>v+"% women",
+            scale:["#1c2330","#253b6e","#1f6feb","#a371f7","#f778ba"], lo:"Male-dominated", hi:"Women-dominated"},
+};
+
+/* ----------------------- state ----------------------- */
+let state = {metric:"ai", sector:"all", query:"", ai:0};
+
+const svg = d3.select("#map");
+const tip = d3.select("#tip");
+
+/* color scale builder */
+function colorScale(m){
+  const def = METRICS[m];
+  const stops = def.scale.length;
+  const pts = def.scale.map((_,i)=> def.domain[0] + (def.domain[1]-def.domain[0])*i/(stops-1));
+  return d3.scaleLinear().domain(pts).range(def.scale).clamp(true);
+}
+
+/* projected employment under AI-adoption slider:
+   exposed jobs lose up to (ai/100 * adoption/100 * 35%) of headcount.
+   35% cap reflects that exposure reshapes work more than it deletes jobs. */
+function projEmp(d){
+  const shrink = (d.ai/100) * (state.ai/100) * 0.35;
+  return d.emp * (1 - shrink);
+}
+
+/* ----------------------- build sector dropdown ----------------------- */
+const sectors = Array.from(new Set(DATA.map(d=>d.s)));
+const sectorSel = document.getElementById("sectorSel");
+sectors.forEach(s=>{
+  const o=document.createElement("option");o.value=s;o.textContent=s;sectorSel.appendChild(o);
+});
+
+/* ----------------------- KPIs ----------------------- */
+function fmtWorkers(m){ return m>=100 ? (m/100).toFixed(2)+" cr" : (m*10).toFixed(0)+" L"; }
+function refreshKPIs(){
+  const total = d3.sum(DATA, projEmp);
+  document.getElementById("kpiWorkers").textContent = (total/10).toFixed(1)+" cr";
+  const wtdAI = d3.sum(DATA,d=>d.ai*d.emp)/d3.sum(DATA,d=>d.emp);
+  document.getElementById("kpiAI").textContent = wtdAI.toFixed(0)+"/100";
+}
+
+/* ----------------------- render ----------------------- */
+function render(){
+  const W = document.querySelector(".stage").clientWidth;
+  const H = Math.max(560, Math.round(W*0.62));
+  svg.attr("viewBox",`0 0 ${W} ${H}`).attr("height",H);
+  svg.selectAll("*").remove();
+
+  const cs = colorScale(state.metric);
+  const def = METRICS[state.metric];
+
+  // hierarchy grouped by sector
+  const root = d3.hierarchy({children: d3.groups(DATA, d=>d.s).map(([s,vals])=>({name:s, children:vals}))})
+    .sum(d=> d.emp!==undefined ? projEmp(d) : 0)
+    .sort((a,b)=> b.value - a.value);
+
+  d3.treemap().size([W,H]).paddingInner(1.5).paddingTop(20).paddingOuter(3).round(true)(root);
+
+  const matches = d=>{
+    if(state.sector!=="all" && d.data.s!==state.sector) return false;
+    if(state.query && !d.data.n.toLowerCase().includes(state.query)) return false;
+    return true;
+  };
+
+  // sector group labels
+  svg.selectAll(".sector-label")
+    .data(root.children||[])
+    .join("text")
+    .attr("class","sector-label")
+    .attr("x",d=>d.x0+4).attr("y",d=>d.y0+14)
+    .text(d=> (d.x1-d.x0>90) ? d.data.name : "");
+
+  const leaves = root.leaves();
+  const cells = svg.selectAll(".cell")
+    .data(leaves)
+    .join("g")
+    .attr("class","cell")
+    .classed("dim", d=> !matches(d))
+    .attr("transform",d=>`translate(${d.x0},${d.y0})`);
+
+  cells.append("rect")
+    .attr("width",d=>Math.max(0,d.x1-d.x0))
+    .attr("height",d=>Math.max(0,d.y1-d.y0))
+    .attr("fill",d=> cs(def.get(d.data)));
+
+  cells.append("text")
+    .attr("x",5).attr("y",16).attr("font-size",12.5)
+    .text(d=>{
+      const w=d.x1-d.x0, h=d.y1-d.y0;
+      if(w<54||h<28) return "";
+      const max=Math.floor(w/6.4);
+      return d.data.n.length>max ? d.data.n.slice(0,max-1)+"…" : d.data.n;
+    });
+
+  cells.append("text")
+    .attr("class","sub").attr("x",5).attr("y",31).attr("font-size",10.5)
+    .text(d=>{
+      const w=d.x1-d.x0, h=d.y1-d.y0;
+      if(w<70||h<46) return "";
+      return fmtWorkers(d.data.emp) + " · " + def.fmt(def.get(d.data));
+    });
+
+  cells
+    .on("mousemove",(e,d)=>showTip(e,d))
+    .on("mouseleave",()=>tip.style("opacity",0))
+    .on("click",(e,d)=>openDrawer(d.data));
+
+  buildLegend();
+  refreshKPIs();
+}
+
+/* ----------------------- tooltip ----------------------- */
+function showTip(e,d){
+  const o=d.data;
+  tip.html(`<h4>${o.n}</h4>
+    <div class="grid">
+      <span class="k">Sector</span><span class="vv">${o.s}</span>
+      <span class="k">Workers</span><span class="vv">${fmtWorkers(o.emp)}</span>
+      <span class="k">Median wage</span><span class="vv">₹${o.salary.toLocaleString('en-IN')}/mo</span>
+      <span class="k">AI exposure</span><span class="vv">${o.ai}/100</span>
+      <span class="k">Informal</span><span class="vv">${o.informal}%</span>
+      <span class="k">Women</span><span class="vv">${o.female}%</span>
+      ${o.gig?'<span class="k">Gig</span><span class="vv">⚡ platform work</span>':''}
+    </div>`)
+    .style("opacity",1)
+    .style("left",Math.min(e.clientX+16, window.innerWidth-300)+"px")
+    .style("top",Math.min(e.clientY+16, window.innerHeight-200)+"px");
+}
+
+/* ----------------------- legend ----------------------- */
+function buildLegend(){
+  const def=METRICS[state.metric];
+  const grad = `linear-gradient(90deg, ${def.scale.join(",")})`;
+  document.getElementById("legend").innerHTML =
+    `<div class="lt"><b style="color:var(--ink)">${def.label}</b>
+       <div class="bar" style="background:${grad}"></div>
+       <div class="scale"><span>${def.lo}</span><span>${def.hi}</span></div>
+     </div>
+     <div style="color:var(--faint);max-width:420px;font-size:12px">
+       Tile size = workers. Click any tile for detail. ${state.ai>0?`<b style="color:var(--accent)">Projection: ${state.ai}% AI adoption applied.</b>`:''}
+     </div>`;
+}
+
+/* ----------------------- detail drawer ----------------------- */
+const drawer=document.getElementById("drawer");
+function bar(v,max,color){return `<div class="meter"><div style="width:${(v/max*100)}%;background:${color}"></div></div>`;}
+function openDrawer(o){
+  const growthTxt = METRICS.growth.fmt(o.growth);
+  const eduTxt = METRICS.edu.fmt(o.edu);
+  const proj = projEmp(o);
+  const lost = o.emp - proj;
+  document.getElementById("drawerBody").innerHTML = `
+    <h2>${o.n}</h2>
+    <div>
+      <span class="tag">${o.s}</span>
+      ${o.gig?'<span class="tag">⚡ Gig / platform</span>':''}
+      <span class="tag">${eduTxt}</span>
+    </div>
+    <div class="stat"><span class="k">Workers</span><span class="v">${fmtWorkers(o.emp)} (${o.emp}M)</span></div>
+    <div class="stat"><span class="k">Median wage</span><span class="v">₹${o.salary.toLocaleString('en-IN')}/mo</span></div>
+    <div class="stat"><span class="k">Growth outlook</span><span class="v">${growthTxt}</span></div>
+    <div class="stat" style="border:none">
+      <span class="k">AI exposure</span><span class="v">${o.ai}/100</span>
+    </div>
+    ${bar(o.ai,100,"linear-gradient(90deg,#1f6feb,#cf222e)")}
+    <div class="stat" style="border:none;margin-top:14px">
+      <span class="k">Informality</span><span class="v">${o.informal}%</span>
+    </div>
+    ${bar(o.informal,100,"linear-gradient(90deg,#196c2e,#f0883e)")}
+    <div class="stat" style="border:none;margin-top:14px">
+      <span class="k">Female share</span><span class="v">${o.female}%</span>
+    </div>
+    ${bar(o.female,100,"linear-gradient(90deg,#1f6feb,#f778ba)")}
+    ${state.ai>0?`<p class="note">🔮 <b>At ${state.ai}% AI adoption</b>, this model projects headcount easing by
+      <b style="color:var(--accent)">~${(lost*10).toFixed(1)} lakh</b> workers
+      (${((lost/o.emp)*100).toFixed(0)}%) — through restructured, not necessarily eliminated, work.</p>`:''}
+    <p class="note">
+      ${o.ai>=75?"High-exposure knowledge work: AI can already do much of the routine core, so the role shifts toward judgement, oversight and client trust."
+        : o.ai>=45?"Moderately exposed: AI augments large parts of the task, raising output per worker rather than removing the worker."
+        : "Low exposure: rooted in physical presence, dexterity, care or local trust — among the most AI-insulated work in India."}
+    </p>`;
+  drawer.classList.add("open");
+}
+document.getElementById("drawerClose").onclick=()=>drawer.classList.remove("open");
+
+/* ----------------------- events ----------------------- */
+document.getElementById("metricSeg").addEventListener("click",e=>{
+  if(e.target.tagName!=="BUTTON")return;
+  document.querySelectorAll("#metricSeg button").forEach(b=>b.classList.remove("on"));
+  e.target.classList.add("on");
+  state.metric=e.target.dataset.m; render();
+});
+sectorSel.addEventListener("change",e=>{state.sector=e.target.value;render();});
+document.getElementById("search").addEventListener("input",e=>{state.query=e.target.value.toLowerCase().trim();render();});
+const slider=document.getElementById("aiSlider");
+slider.addEventListener("input",e=>{
+  state.ai=+e.target.value;
+  document.getElementById("aiSliderVal").textContent=state.ai+"%";
+  const lost = d3.sum(DATA,d=>d.emp-projEmp(d));
+  document.getElementById("aiProjection").textContent =
+    state.ai===0 ? "Today's snapshot" : `≈ ${(lost/10).toFixed(2)} cr jobs reshaped`;
+  render();
+});
+window.addEventListener("resize",()=>render());
+
+render();
+</script>
+</body>
+</html>
